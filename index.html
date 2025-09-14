@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chá de Casa Nova 🎁</title>
+<style>
+  body { font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background:#f7dfe5; margin:0; padding:20px; }
+  header { text-align:center; margin-bottom:20px; }
+  h1 { color:#ff6f91; }
+  .container { display:flex; gap:20px; flex-wrap:wrap; justify-content:center; }
+  .card { background:#fff8f0; border-radius:16px; padding:20px; width:300px; box-shadow:0 5px 15px rgba(0,0,0,0.1);}
+  ul { list-style:none; padding:0; margin:0; }
+  li { display:flex; justify-content:space-between; align-items:center; padding:10px; margin-bottom:10px; background:#fff3f0; border-radius:10px; border:1px solid #ffd6d6; }
+  button { border:none; padding:6px 12px; border-radius:12px; cursor:pointer; font-weight:600; }
+  .btn-reserve { background:#0b76ff; color:#fff; }
+  .btn-remove { background:#ff3c38; color:#fff; margin-left:5px; }
+  .small { font-size:13px; color:#555; }
+  .reservedBy { font-size:13px; color:#333; }
+  .qty-badge { background:#ffb6c1; color:#fff; padding:3px 7px; border-radius:8px; font-weight:700; font-size:13px; margin-right:5px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Chá de Casa Nova 🎉</h1>
+  <p class="small">Escolha um presente e reserve no seu nome.</p>
+</header>
+
+<div class="container">
+  <div class="card">
+    <h3>Presentes disponíveis</h3>
+    <ul id="availableList"></ul>
+    <p id="emptyAvailable" class="small" style="display:none">Nenhum presente disponível.</p>
+  </div>
+
+  <div class="card">
+    <h3>Presentes reservados</h3>
+    <ul id="reservedList"></ul>
+    <p id="emptyReserved" class="small" style="display:none">Nenhum presente reservado.</p>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js";
+import { getDatabase, ref, onValue, push, set, get } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-database.js";
+
+// ====== Substitua pelos dados do seu Firebase ======
+const firebaseConfig = {
+  apiKey: "SUA_API_KEY",
+  authDomain: "SEU_PROJETO.firebaseapp.com",
+  databaseURL: "https://casa-52454-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "SEU_PROJETO",
+  storageBucket: "SEU_PROJETO.appspot.com",
+  messagingSenderId: "SEU_SENDER_ID",
+  appId: "SEU_APP_ID"
+};
+// ================================================
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const availableRef = ref(db, 'available');
+const reservedRef = ref(db, 'reserved');
+
+// Preencher dados iniciais se vazio
+get(availableRef).then(snap=>{
+  if(!snap.exists()){
+    const initialItems = [
+      { name:"Liquidificador", qty:1 },
+      { name:"Jogo de copos (6)", qty:3 },
+      { name:"Frigideira média", qty:2 },
+      { name:"Jogo de toalhas", qty:2 },
+      { name:"Travesseiro", qty:2 }
+    ];
+    initialItems.forEach(item=>push(availableRef,item));
+  }
+});
+
+// Renderizar listas
+function renderLists(availData,resvData){
+  const availEl = document.getElementById("availableList");
+  const resEl = document.getElementById("reservedList");
+  const emptyA = document.getElementById("emptyAvailable");
+  const emptyR = document.getElementById("emptyReserved");
+  availEl.innerHTML=""; resEl.innerHTML="";
+  const availItems = availData ? Object.entries(availData).map(([key,val])=>({key,...val})) : [];
+  const resItems = resvData ? Object.entries(resvData).map(([key,val])=>({key,...val})) : [];
+  emptyA.style.display = availItems.length===0?"block":"none";
+  emptyR.style.display = resItems.length===0?"block":"none";
+
+  availItems.forEach(item=>{
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="qty-badge">${item.qty}</span> ${item.name}`;
+    const btn = document.createElement("button");
+    btn.className="btn-reserve";
+    btn.textContent="Reservar";
+    btn.onclick=()=>reserveItem(item);
+    li.appendChild(btn);
+    availEl.appendChild(li);
+  });
+
+  resItems.forEach(item=>{
+    const li=document.createElement("li");
+    li.innerHTML=`<span class="qty-badge">${item.qty}</span> ${item.name} <span class="reservedBy">(${item.nameReserved})</span>`;
+    const btn=document.createElement("button");
+    btn.className="btn-remove"; btn.textContent="Remover";
+    btn.onclick=()=>removeReservation(item);
+    li.appendChild(btn);
+    resEl.appendChild(li);
+  });
+}
+
+// Atualização em tempo real
+onValue(availableRef,snapAvailable=>{
+  onValue(reservedRef,snapReserved=>{
+    renderLists(snapAvailable.val(),snapReserved.val());
+  });
+});
+
+// Reservar item
+function reserveItem(item){
+  const name=prompt("Digite seu nome:");
+  if(!name) return;
+  const qty=parseInt(prompt(`Quantidade (1 a ${item.qty})`),10);
+  if(isNaN(qty)||qty<=0||qty>item.qty){ alert("Quantidade inválida"); return; }
+  const newQty=item.qty-qty;
+  if(newQty>0){ set(ref(db,`available/${item.key}`),{name:item.name,qty:newQty}); }
+  else { set(ref(db,`available/${item.key}`),null); }
+  push(reservedRef,{name:item.name,qty,nameReserved:name});
+  alert("Reserva efetuada com sucesso!");
+}
+
+// Remover reserva
+function removeReservation(item){
+  const user=prompt("Digite o nome usado na reserva:");
+  if(user!==item.nameReserved){ alert("Nome não confere"); return; }
+  set(ref(db,`reserved/${item.key}`),null);
+  get(availableRef).then(snap=>{
+    const avail=snap.val()||{};
+    let foundKey=Object.keys(avail).find(k=>avail[k].name===item.name);
+    if(foundKey){ set(ref(db,`available/${foundKey}`),{name:item.name,qty:avail[foundKey].qty+item.qty}); }
+    else{ push(availableRef,{name:item.name,qty:item.qty}); }
+  });
+}
+</script>
+
+</body>
+</html>
